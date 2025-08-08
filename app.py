@@ -2,7 +2,7 @@ import os
 import logging
 from flask import Flask, render_template, request, jsonify, session
 from werkzeug.middleware.proxy_fix import ProxyFix
-from ai_model import AIModelManager
+from gigachat_model import GigaChatModel
 
 # Setup logging
 logging.basicConfig(level=logging.DEBUG)
@@ -12,8 +12,8 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SESSION_SECRET", "your-secret-key-here")
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 
-# Initialize AI model manager
-ai_manager = AIModelManager()
+# Initialize GigaChat model
+ai_model = GigaChatModel()
 
 @app.route('/')
 def index():
@@ -43,7 +43,7 @@ def chat():
         })
         
         # Генерируем ответ от AI
-        ai_response = ai_manager.generate_response(user_message, session['chat_history'])
+        ai_response = ai_model.generate_response(user_message, session['chat_history'])
         
         # Добавляем ответ AI в историю
         session['chat_history'].append({
@@ -85,7 +85,7 @@ def get_history():
 @app.route('/api/model_status', methods=['GET'])
 def model_status():
     """Проверка статуса модели"""
-    status = ai_manager.get_model_status()
+    status = ai_model.get_status()
     return jsonify(status)
 
 if __name__ == '__main__':
