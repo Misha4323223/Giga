@@ -11,7 +11,7 @@ class AIModelManager:
         self.tokenizer = None
         self.model_loaded = False
         self.loading = False
-        self.model_name = "sberbank-ai/rugpt3large_based_on_gpt2"
+        self.model_name = "sberbank-ai/rugpt3medium_based_on_gpt2"
         
         # Запускаем загрузку модели в отдельном потоке
         self.load_thread = threading.Thread(target=self._load_model)
@@ -22,7 +22,7 @@ class AIModelManager:
         """Загрузка модели в отдельном потоке"""
         try:
             self.loading = True
-            logging.info("Начинаем загрузку модели ruGPT3Large...")
+            logging.info("Начинаем загрузку модели ruGPT3Medium...")
             
             # Загружаем токенизатор
             logging.info("Загружаем токенизатор...")
@@ -55,7 +55,7 @@ class AIModelManager:
             self.model_loaded = True
             self.loading = False
             
-            logging.info("Модель ruGPT3Large успешно загружена!")
+            logging.info("Модель ruGPT3Medium успешно загружена!")
             
         except Exception as e:
             logging.error(f"Ошибка при загрузке модели: {str(e)}")
