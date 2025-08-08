@@ -24,8 +24,26 @@ class SearchService:
             if result:
                 return result
         
-        # Используем бесплатный поиск через DuckDuckGo Instant Answer API
-        return self._search_duckduckgo(query)
+        # Пробуем разные бесплатные источники
+        
+        # Для энциклопедических запросов - Wikipedia
+        if any(word in query.lower() for word in ['что такое', 'кто такой', 'определение', 'история']):
+            result = self._search_wikipedia(query)
+            if result:
+                return result
+        
+        # Основной поиск через DuckDuckGo
+        result = self._search_duckduckgo(query)
+        if result:
+            return result
+        
+        # Если ничего не найдено, попробуем Wikipedia как запасной вариант
+        result = self._search_wikipedia(query)
+        if result:
+            return result
+        
+        # Если совсем ничего не найдено
+        return f"🔍 **Поиск в интернете:** К сожалению, не удалось найти актуальную информацию по запросу '{query}'. Попробуйте переформулировать вопрос или использовать более конкретные термины."
     
     def _search_perplexity(self, query: str) -> Optional[str]:
         """Поиск через Perplexity API"""
@@ -128,13 +146,43 @@ class SearchService:
                     
                     return f"🔍 **Информация из интернета:**\n\n{result}"
                 
-                # Если нет мгновенного ответа, сообщаем об этом
-                return f"🔍 **Поиск в интернете:** Для запроса '{query}' не найдено быстрых ответов. Рекомендую переформулировать вопрос более конкретно."
-                    
             return None
             
         except Exception as e:
             logging.error(f"Ошибка при поиске DuckDuckGo: {str(e)}")
+            return None
+    
+    def _search_wikipedia(self, query: str) -> Optional[str]:
+        """Поиск в Wikipedia API (бесплатно)"""
+        try:
+            # Wikipedia API - полностью бесплатный
+            encoded_query = urllib.parse.quote(query)
+            url = f"https://ru.wikipedia.org/api/rest_v1/page/summary/{encoded_query}"
+            
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (ChatBot/1.0)'
+            }
+            
+            response = requests.get(url, headers=headers, timeout=10)
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                if data.get('extract'):
+                    title = data.get('title', 'Статья')
+                    extract = data['extract']
+                    page_url = data.get('content_urls', {}).get('desktop', {}).get('page', '')
+                    
+                    result = f"📖 **{title}**\n\n{extract}"
+                    if page_url:
+                        result += f"\n\n📚 **Источник:** {page_url}"
+                    
+                    return f"🔍 **Информация из Wikipedia:**\n\n{result}"
+            
+            return None
+            
+        except Exception as e:
+            logging.error(f"Ошибка при поиске Wikipedia: {str(e)}")
             return None
     
     def should_search(self, message: str) -> bool:
@@ -148,7 +196,9 @@ class SearchService:
             "актуальная информация", "сегодня", "вчера", "недавно",
             "текущий", "сейчас", "в настоящее время", "на данный момент",
             "курс", "цена", "стоимость", "погода", "прогноз",
-            "что нового", "обновления", "изменения", "события"
+            "что нового", "обновления", "изменения", "события",
+            "что такое", "кто такой", "определение", "история",
+            "расскажи о", "информация о", "данные о"
         ]
         
         message_lower = message.lower()
@@ -159,7 +209,7 @@ class SearchService:
         services = []
         if self.perplexity_api_key:
             services.append("Perplexity API")
-        services.append("DuckDuckGo")
+        services.extend(["DuckDuckGo", "Wikipedia"])
         
         return {
             "enabled": self.enabled,
