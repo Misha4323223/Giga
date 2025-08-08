@@ -1,0 +1,168 @@
+import os
+import requests
+import json
+import logging
+import urllib.parse
+from typing import Optional, Dict, Any
+import re
+
+class SearchService:
+    def __init__(self):
+        self.perplexity_api_key = os.environ.get("PERPLEXITY_API_KEY")
+        self.enabled = True  # Всегда включен - используем бесплатные источники
+        
+        logging.info("Поиск в интернете включен (бесплатные источники)")
+    
+    def search(self, query: str) -> Optional[str]:
+        """Поиск информации в интернете через бесплатные источники"""
+        if not self.enabled:
+            return None
+        
+        # Сначала пробуем Perplexity если есть ключ
+        if self.perplexity_api_key:
+            result = self._search_perplexity(query)
+            if result:
+                return result
+        
+        # Используем бесплатный поиск через DuckDuckGo Instant Answer API
+        return self._search_duckduckgo(query)
+    
+    def _search_perplexity(self, query: str) -> Optional[str]:
+        """Поиск через Perplexity API"""
+        try:
+            url = "https://api.perplexity.ai/chat/completions"
+            
+            headers = {
+                'Authorization': f'Bearer {self.perplexity_api_key}',
+                'Content-Type': 'application/json'
+            }
+            
+            payload = {
+                "model": "llama-3.1-sonar-small-128k-online",
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "Ты помощник для поиска актуальной информации. Отвечай кратко и точно на русском языке."
+                    },
+                    {
+                        "role": "user", 
+                        "content": query
+                    }
+                ],
+                "max_tokens": 500,
+                "temperature": 0.2,
+                "top_p": 0.9,
+                "return_images": False,
+                "return_related_questions": False,
+                "search_recency_filter": "month",
+                "stream": False
+            }
+            
+            response = requests.post(url, headers=headers, json=payload, timeout=20)
+            
+            if response.status_code == 200:
+                result = response.json()
+                if 'choices' in result and len(result['choices']) > 0:
+                    content = result['choices'][0]['message']['content']
+                    
+                    # Добавляем источники если есть
+                    sources = ""
+                    if 'citations' in result and result['citations']:
+                        sources = "\n\n📚 Источники:\n" + "\n".join([f"• {url}" for url in result['citations'][:3]])
+                    
+                    return f"🔍 **Актуальная информация из интернета:**\n\n{content}{sources}"
+                    
+            logging.warning(f"Perplexity API вернул {response.status_code}")
+            return None
+            
+        except Exception as e:
+            logging.warning(f"Ошибка Perplexity API: {str(e)}")
+            return None
+    
+    def _search_duckduckgo(self, query: str) -> Optional[str]:
+        """Бесплатный поиск через DuckDuckGo Instant Answer API"""
+        try:
+            # DuckDuckGo Instant Answer API - полностью бесплатный
+            encoded_query = urllib.parse.quote(query)
+            url = f"https://api.duckduckgo.com/?q={encoded_query}&format=json&no_html=1&skip_disambig=1"
+            
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+            }
+            
+            response = requests.get(url, headers=headers, timeout=15)
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                # Формируем ответ из доступных данных
+                result_parts = []
+                
+                # Основной ответ
+                if data.get('AbstractText'):
+                    result_parts.append(f"📋 **Краткая информация:**\n{data['AbstractText']}")
+                
+                # Определение
+                if data.get('Definition'):
+                    result_parts.append(f"📖 **Определение:**\n{data['Definition']}")
+                
+                # Связанные темы
+                if data.get('RelatedTopics'):
+                    topics = []
+                    for topic in data['RelatedTopics'][:3]:
+                        if isinstance(topic, dict) and topic.get('Text'):
+                            topics.append(f"• {topic['Text'][:100]}...")
+                    if topics:
+                        result_parts.append(f"🔗 **Связанные темы:**\n" + "\n".join(topics))
+                
+                # Ответ
+                if data.get('Answer'):
+                    result_parts.append(f"💡 **Быстрый ответ:**\n{data['Answer']}")
+                
+                if result_parts:
+                    result = "\n\n".join(result_parts)
+                    
+                    # Добавляем источник
+                    if data.get('AbstractURL'):
+                        result += f"\n\n📚 **Источник:** {data['AbstractURL']}"
+                    
+                    return f"🔍 **Информация из интернета:**\n\n{result}"
+                
+                # Если нет мгновенного ответа, сообщаем об этом
+                return f"🔍 **Поиск в интернете:** Для запроса '{query}' не найдено быстрых ответов. Рекомендую переформулировать вопрос более конкретно."
+                    
+            return None
+            
+        except Exception as e:
+            logging.error(f"Ошибка при поиске DuckDuckGo: {str(e)}")
+            return None
+    
+    def should_search(self, message: str) -> bool:
+        """Определяет, нужен ли поиск для данного сообщения"""
+        if not self.enabled:
+            return False
+            
+        # Ключевые слова, указывающие на необходимость поиска
+        search_indicators = [
+            "последние новости", "свежие новости", "что происходит",
+            "актуальная информация", "сегодня", "вчера", "недавно",
+            "текущий", "сейчас", "в настоящее время", "на данный момент",
+            "курс", "цена", "стоимость", "погода", "прогноз",
+            "что нового", "обновления", "изменения", "события"
+        ]
+        
+        message_lower = message.lower()
+        return any(indicator in message_lower for indicator in search_indicators)
+    
+    def get_status(self) -> Dict[str, Any]:
+        """Получение статуса сервиса поиска"""
+        services = []
+        if self.perplexity_api_key:
+            services.append("Perplexity API")
+        services.append("DuckDuckGo")
+        
+        return {
+            "enabled": self.enabled,
+            "service": " + ".join(services),
+            "message": "Поиск в интернете доступен (бесплатно)"
+        }

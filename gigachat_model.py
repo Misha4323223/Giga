@@ -5,6 +5,7 @@ import uuid
 import time
 import logging
 from datetime import datetime, timedelta
+from search_service import SearchService
 
 class GigaChatModel:
     def __init__(self):
@@ -12,6 +13,9 @@ class GigaChatModel:
         self.access_token = None
         self.token_expires_at = None
         self.base_url = "https://gigachat.devices.sberbank.ru/api/v1"
+        
+        # Инициализируем сервис поиска
+        self.search_service = SearchService()
         
         if not self.api_key:
             logging.error("GIGACHAT_API_KEY не найден в переменных окружения")
@@ -61,16 +65,22 @@ class GigaChatModel:
         return True
     
     def generate_response(self, user_message, chat_history=None):
-        """Генерация ответа от GigaChat"""
+        """Генерация ответа от GigaChat с поиском в интернете"""
         if not self.model_loaded:
             return "Ошибка: GigaChat API не настроен. Проверьте API ключ."
         
         if not self._ensure_valid_token():
             return "Ошибка авторизации в GigaChat. Проверьте API ключ."
         
+        # Проверяем, нужен ли поиск в интернете
+        search_result = None
+        if self.search_service.should_search(user_message):
+            logging.info(f"Выполняется поиск в интернете для: {user_message}")
+            search_result = self.search_service.search(user_message)
+        
         try:
             # Подготавливаем сообщения для API
-            messages = self._prepare_messages(user_message, chat_history)
+            messages = self._prepare_messages(user_message, chat_history, search_result)
             
             url = f"{self.base_url}/chat/completions"
             
@@ -95,7 +105,13 @@ class GigaChatModel:
             if response.status_code == 200:
                 result = response.json()
                 if 'choices' in result and len(result['choices']) > 0:
-                    return result['choices'][0]['message']['content'].strip()
+                    ai_response = result['choices'][0]['message']['content'].strip()
+                    
+                    # Если был поиск, добавляем информацию об этом
+                    if search_result:
+                        return f"{ai_response}\n\n{search_result}"
+                    else:
+                        return ai_response
                 else:
                     return "Не удалось получить ответ от GigaChat."
             else:
@@ -106,14 +122,18 @@ class GigaChatModel:
             logging.error(f"Ошибка при обращении к GigaChat: {str(e)}")
             return "Произошла ошибка при генерации ответа. Попробуйте еще раз."
     
-    def _prepare_messages(self, user_message, chat_history=None):
+    def _prepare_messages(self, user_message, chat_history=None, search_result=None):
         """Подготовка сообщений для GigaChat API"""
         messages = []
         
-        # Добавляем системное сообщение
+        # Системное сообщение с учетом поиска
+        system_content = "Ты полезный AI-ассистент. Отвечай на русском языке кратко и по существу."
+        if search_result:
+            system_content += " У тебя есть доступ к актуальной информации из интернета. Используй её для точного ответа."
+        
         messages.append({
             "role": "system",
-            "content": "Ты полезный AI-ассистент. Отвечай на русском языке кратко и по существу."
+            "content": system_content
         })
         
         # Добавляем историю чата (последние 10 сообщений)
@@ -132,10 +152,14 @@ class GigaChatModel:
                         "content": message['content']
                     })
         
-        # Добавляем текущее сообщение пользователя
+        # Формируем текущее сообщение
+        current_message = user_message
+        if search_result:
+            current_message = f"Вопрос пользователя: {user_message}\n\nАктуальная информация из интернета:\n{search_result}\n\nДай развёрнутый ответ на основе этой информации."
+        
         messages.append({
             "role": "user",
-            "content": user_message
+            "content": current_message
         })
         
         return messages
