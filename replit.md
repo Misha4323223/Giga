@@ -1,6 +1,6 @@
 # Overview
 
-This is a Russian language AI chatbot web application that uses ruGPT3Small, a Russian GPT-2 based language model. The application provides a clean chat interface where users can have conversations with the AI model running locally. The system is built with Flask as the backend web framework and features real-time model status monitoring, session-based chat history, and a responsive Bootstrap-based frontend.
+This is a Russian language AI chatbot web application that uses GigaChat API from Sber, a professional Russian language model. The application provides a clean chat interface where users can have conversations with the AI via API calls. The system is built with Flask as the backend web framework and features real-time model status monitoring, session-based chat history, and a responsive Bootstrap-based frontend. Successfully migrated from local ruGPT models to cloud-based GigaChat for better response quality.
 
 # User Preferences
 
@@ -20,12 +20,13 @@ The backend follows a modular Flask application structure with separation of con
 - **Threaded Model Loading**: Models are loaded asynchronously in background threads to prevent blocking the web interface
 
 ## Model Integration
-The application integrates with Hugging Face Transformers library to run ruGPT3Small locally. The model manager handles:
+The application integrates with GigaChat API from Sber for professional AI responses. The model manager handles:
 
-- Asynchronous model loading using background threads
-- GPU acceleration when available with fallback to CPU
-- Memory optimization with torch.float16 precision on GPU
-- Model state management and status reporting
+- Automatic OAuth token management and refresh
+- Secure API communication with Sber's GigaChat service
+- Message context preparation for dialogue continuity
+- Error handling and fallback responses
+- Real-time status monitoring and API health checks
 
 ## Data Storage
 The system uses session-based storage for chat history, storing conversation data in Flask sessions. This provides temporary persistence per user session without requiring a database. Chat history is maintained as a list of message objects with role and content fields.
@@ -42,8 +43,9 @@ The application exposes a REST API endpoint at `/api/chat` that accepts POST req
 - **Werkzeug**: WSGI utilities including proxy fix middleware
 
 ## AI Model
-- **ruGPT3Small**: Russian language GPT-2 based model from AI Forever
-- **Model Source**: Hosted on Hugging Face model hub (ai-forever/rugpt3small_based_on_gpt2)
+- **GigaChat API**: Professional Russian language model from Sber
+- **Model Access**: Cloud-based API with OAuth2 authentication
+- **Capabilities**: Advanced dialogue, context understanding, professional responses
 
 ## Frontend Libraries
 - **Bootstrap 5**: CSS framework for responsive UI components
