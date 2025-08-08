@@ -9,16 +9,28 @@ import re
 class SearchService:
     def __init__(self):
         self.perplexity_api_key = os.environ.get("PERPLEXITY_API_KEY")
+        self.yandex_api_key = os.environ.get("YANDEX_SEARCH_API_KEY")
         self.enabled = True  # Всегда включен - используем бесплатные источники
         
-        logging.info("Поиск в интернете включен (бесплатные источники)")
+        available_services = ["DuckDuckGo", "Wikipedia"]
+        if self.perplexity_api_key:
+            available_services.append("Perplexity")
+        if self.yandex_api_key:
+            available_services.append("Яндекс.Поиск")
+            
+        logging.info(f"Поиск в интернете включен: {', '.join(available_services)}")
     
     def search(self, query: str) -> Optional[str]:
         """Поиск информации в интернете через бесплатные источники"""
         if not self.enabled:
             return None
         
-        # Сначала пробуем Perplexity если есть ключ
+        # Сначала пробуем платные API если есть ключи
+        if self.yandex_api_key:
+            result = self._search_yandex(query)
+            if result:
+                return result
+                
         if self.perplexity_api_key:
             result = self._search_perplexity(query)
             if result:
@@ -185,6 +197,74 @@ class SearchService:
             logging.error(f"Ошибка при поиске Wikipedia: {str(e)}")
             return None
     
+    def _search_yandex(self, query: str) -> Optional[str]:
+        """Поиск через Яндекс.Поиск API"""
+        try:
+            # Яндекс XML API для поиска
+            base_url = "https://yandex.com/search/xml"
+            
+            params = {
+                'query': query,
+                'user': 'chatbot',
+                'key': self.yandex_api_key,
+                'lr': 213,  # Москва
+                'l10n': 'ru',
+                'sortby': 'rlv',
+                'filter': 'none',
+                'maxpassages': 3,
+                'groupby': 'attr%3Dd.mode%3Ddeep.groups-on-page%3D5.docs-in-group%3D1'
+            }
+            
+            response = requests.get(base_url, params=params, timeout=15)
+            
+            if response.status_code == 200:
+                # Парсим XML ответ
+                import xml.etree.ElementTree as ET
+                
+                root = ET.fromstring(response.content)
+                results = []
+                
+                # Извлекаем результаты поиска
+                for group in root.findall('.//group'):
+                    for doc in group.findall('.//doc'):
+                        title_elem = doc.find('.//title')
+                        url_elem = doc.find('.//url')
+                        passage_elem = doc.find('.//passage')
+                        
+                        if title_elem is not None and passage_elem is not None:
+                            title = title_elem.text or ''
+                            url = url_elem.text if url_elem is not None else ''
+                            passage = passage_elem.text or ''
+                            
+                            # Очищаем от HTML тегов
+                            title = re.sub(r'<[^>]+>', '', title)
+                            passage = re.sub(r'<[^>]+>', '', passage)
+                            
+                            results.append({
+                                'title': title,
+                                'url': url,
+                                'snippet': passage
+                            })
+                
+                if results:
+                    result_text = "🔍 **Результаты поиска Яндекс:**\n\n"
+                    
+                    for i, result in enumerate(results[:3], 1):
+                        result_text += f"**{i}. {result['title']}**\n"
+                        result_text += f"{result['snippet']}\n"
+                        if result['url']:
+                            result_text += f"🔗 {result['url']}\n"
+                        result_text += "\n"
+                    
+                    return result_text
+                    
+            logging.warning(f"Яндекс API вернул {response.status_code}")
+            return None
+            
+        except Exception as e:
+            logging.warning(f"Ошибка Яндекс API: {str(e)}")
+            return None
+    
     def should_search(self, message: str) -> bool:
         """Определяет, нужен ли поиск для данного сообщения"""
         if not self.enabled:
@@ -209,6 +289,8 @@ class SearchService:
         services = []
         if self.perplexity_api_key:
             services.append("Perplexity API")
+        if self.yandex_api_key:
+            services.append("Яндекс.Поиск")
         services.extend(["DuckDuckGo", "Wikipedia"])
         
         return {
